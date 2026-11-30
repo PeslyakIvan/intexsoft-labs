@@ -13,3 +13,7 @@
 ├── test_main.py                 # Тесты
 ├── requirements.txt
 └── README.md
+
+
+https://github.com/PeslyakIvan/intexsoft-labs/actions/runs/46500688263
+https://peslyakivan.github.io/intexsoft-labs/
