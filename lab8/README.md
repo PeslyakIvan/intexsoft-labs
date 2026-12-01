@@ -42,7 +42,8 @@ lab8/
 1. Перейдите в папку лабораторной работы:
 
    ```powershell
-   cd C:\Users\Admin\Desktop\intexsoft\lab6\lab8
+   cd lab8
+
    ```
 
 2. Создайте и активируйте виртуальное окружение:
