@@ -1,0 +1,410 @@
+openapi: 3.1.0
+info:
+  title: Server Monitoring Alerts API
+  version: 1.0.0
+  description: |
+    Учебный stub-сервис мониторинга серверов. Сервис принимает метрики от узлов,
+    автоматически создаёт алерты при превышении порогов, позволяет просматривать
+    и подтверждать алерты, а также проверять состояние узлов и самого API.
+servers:
+  - url: http://127.0.0.1:8000
+    description: Локальный stub-сервер
+tags:
+  - name: Health
+    description: Проверка работоспособности API
+  - name: Metrics
+    description: Приём метрик от серверов
+  - name: Alerts
+    description: Просмотр и подтверждение алертов
+  - name: Nodes
+    description: Состояние отслеживаемых узлов
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Проверка работоспособности API
+      description: Возвращает статус работоспособности самого stub-сервиса мониторинга.
+      operationId: getHealth
+      responses:
+        '200':
+          description: Сервис работает
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: ok
+  /metrics:
+    post:
+      tags:
+        - Metrics
+      summary: Приём метрики от сервера
+      description: |
+        Принимает метрику от узла, сохраняет её в памяти stub-сервера и проверяет
+        пороговое значение. Если значение превышает порог для типа метрики,
+        создаётся алерт со статусом `active`, если активного алерта для этого
+        узла и типа метрики ещё нет.
+      operationId: pushMetric
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MetricIn'
+            examples:
+              cpuHigh:
+                summary: Метрика CPU выше порога
+                value:
+                  node_id: server-01
+                  metric_type: cpu
+                  value: 91.5
+                  timestamp: '2026-05-20T10:00:00Z'
+              ramNormal:
+                summary: Метрика RAM в норме
+                value:
+                  node_id: server-02
+                  metric_type: ram
+                  value: 70.0
+      responses:
+        '201':
+          description: Метрика принята
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricAccepted'
+              example:
+                node_id: server-01
+                metric_type: cpu
+                value: 91.5
+                threshold: 85.0
+                timestamp: '2026-05-20T10:00:00Z'
+                alert_created: true
+                alert:
+                  id: 1
+                  node_id: server-01
+                  metric_type: cpu
+                  value: 91.5
+                  threshold: 85.0
+                  status: active
+                  created_at: '2026-05-20T10:00:00Z'
+                  acknowledged_at: null
+        '422':
+          description: Ошибка валидации входных данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+  /alerts:
+    get:
+      tags:
+        - Alerts
+      summary: Получение списка алертов
+      description: Возвращает список алертов. Можно фильтровать по статусу `active` или `acknowledged`.
+      operationId: listAlerts
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Фильтр по статусу алерта
+          schema:
+            $ref: '#/components/schemas/AlertStatus'
+          example: active
+      responses:
+        '200':
+          description: Список алертов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Alert'
+              example:
+                - id: 1
+                  node_id: server-01
+                  metric_type: cpu
+                  value: 91.5
+                  threshold: 85.0
+                  status: active
+                  created_at: '2026-05-20T10:00:00Z'
+                  acknowledged_at: null
+        '422':
+          description: Некорректное значение фильтра
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+  /alerts/{alert_id}/acknowledge:
+    post:
+      tags:
+        - Alerts
+      summary: Подтверждение алерта
+      description: |
+        Переводит алерт из статуса `active` в `acknowledged`. Используется дежурным
+        инженером для фиксации того, что инцидент взят в работу.
+      operationId: acknowledgeAlert
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          description: Идентификатор алерта
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+      responses:
+        '200':
+          description: Алерт подтверждён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+              example:
+                id: 1
+                node_id: server-01
+                metric_type: cpu
+                value: 91.5
+                threshold: 85.0
+                status: acknowledged
+                created_at: '2026-05-20T10:00:00Z'
+                acknowledged_at: '2026-05-20T10:05:00Z'
+        '404':
+          description: Алерт не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Alert not found
+        '409':
+          description: Алерт уже подтверждён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                detail: Alert already acknowledged
+  /nodes/health:
+    get:
+      tags:
+        - Nodes
+      summary: Проверка состояния отслеживаемых узлов
+      description: |
+        Возвращает состояние всех узлов, от которых были получены метрики.
+        Статус узла `critical`, если есть активные алерты, иначе `ok`.
+      operationId: getNodesHealth
+      responses:
+        '200':
+          description: Состояние узлов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodesHealthResponse'
+              example:
+                nodes:
+                  - node_id: server-01
+                    status: critical
+                    last_metrics:
+                      cpu: 91.5
+                      ram: 70.0
+                    active_alerts: 1
+                    last_seen: '2026-05-20T10:00:00Z'
+                count: 1
+components:
+  schemas:
+    MetricType:
+      type: string
+      enum:
+        - cpu
+        - ram
+        - disk
+      description: Тип метрики
+    AlertStatus:
+      type: string
+      enum:
+        - active
+        - acknowledged
+      description: Статус алерта
+    MetricIn:
+      type: object
+      additionalProperties: false
+      required:
+        - node_id
+        - metric_type
+        - value
+      properties:
+        node_id:
+          type: string
+          minLength: 1
+          description: Идентификатор узла
+          example: server-01
+        metric_type:
+          $ref: '#/components/schemas/MetricType'
+        value:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 100
+          description: Значение метрики в процентах
+          example: 91.5
+        timestamp:
+          type: string
+          format: date-time
+          nullable: true
+          description: Время получения метрики в формате ISO 8601
+          example: '2026-05-20T10:00:00Z'
+    Alert:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - node_id
+        - metric_type
+        - value
+        - threshold
+        - status
+        - created_at
+        - acknowledged_at
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 1
+        node_id:
+          type: string
+          example: server-01
+        metric_type:
+          $ref: '#/components/schemas/MetricType'
+        value:
+          type: number
+          format: float
+          example: 91.5
+        threshold:
+          type: number
+          format: float
+          example: 85.0
+        status:
+          $ref: '#/components/schemas/AlertStatus'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-05-20T10:00:00Z'
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+    MetricAccepted:
+      type: object
+      additionalProperties: false
+      required:
+        - node_id
+        - metric_type
+        - value
+        - threshold
+        - timestamp
+        - alert_created
+        - alert
+      properties:
+        node_id:
+          type: string
+          example: server-01
+        metric_type:
+          $ref: '#/components/schemas/MetricType'
+        value:
+          type: number
+          format: float
+          example: 91.5
+        threshold:
+          type: number
+          format: float
+          example: 85.0
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-05-20T10:00:00Z'
+        alert_created:
+          type: boolean
+          example: true
+        alert:
+          anyOf:
+            - $ref: '#/components/schemas/Alert'
+            - type: 'null'
+    NodeHealth:
+      type: object
+      additionalProperties: false
+      required:
+        - node_id
+        - status
+        - last_metrics
+        - active_alerts
+        - last_seen
+      properties:
+        node_id:
+          type: string
+          example: server-01
+        status:
+          type: string
+          enum:
+            - ok
+            - critical
+          example: critical
+        last_metrics:
+          type: object
+          additionalProperties:
+            type: number
+            format: float
+          example:
+            cpu: 91.5
+            ram: 70.0
+        active_alerts:
+          type: integer
+          minimum: 0
+          example: 1
+        last_seen:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-05-20T10:00:00Z'
+    NodesHealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - nodes
+        - count
+      properties:
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeHealth'
+        count:
+          type: integer
+          minimum: 0
+          example: 1
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          example: ok
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          example: Alert not found
+    ValidationError:
+      type: object
+      description: Стандартная ошибка валидации FastAPI
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
